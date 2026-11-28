@@ -1,0 +1,4 @@
+split,rows,normal,attack,attack_%,share_of_data_%
+train,210000,174582,35418,16.87,70.0
+validation,45000,37410,7590,16.87,15.0
+test_2017,45000,37411,7589,16.86,15.0

@@ -1,0 +1,14 @@
+feature,reason
+Subflow Fwd Packets,identical to 'Total Fwd Packets' in every row
+Subflow Bwd Packets,identical to 'Total Backward Packets' in every row
+SYN Flag Count,identical to 'Fwd PSH Flags' in every row
+CWE Flag Count,identical to 'Fwd URG Flags' in every row
+Fwd Header Length.1,identical to 'Fwd Header Length' in every row
+Bwd PSH Flags,constant (only one value in all rows)
+Bwd URG Flags,constant (only one value in all rows)
+Fwd Avg Bytes/Bulk,constant (only one value in all rows)
+Fwd Avg Packets/Bulk,constant (only one value in all rows)
+Fwd Avg Bulk Rate,constant (only one value in all rows)
+Bwd Avg Bytes/Bulk,constant (only one value in all rows)
+Bwd Avg Packets/Bulk,constant (only one value in all rows)
+Bwd Avg Bulk Rate,constant (only one value in all rows)

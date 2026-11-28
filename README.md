@@ -1,0 +1,77 @@
+# Cross-Dataset Generalization of ML Intrusion Detection Under Class Imbalance
+
+SENG 5070 · Group 05 research project.
+
+We train intrusion-detection models on **CIC-IDS2017** and test them, without any retraining, on **CSE-CIC-IDS2018**, a different network. We compare training on the natural class distribution with class-weighted training.
+
+**Research questions**
+1. How does performance change when a model is tested on a different dataset?
+2. How does class imbalance affect attack detection and false alarms?
+3. Does class-weighted training improve attack detection on the separate dataset?
+
+**Models:** Logistic Regression (baseline), Random Forest (main model), and XGBoost on the GPU as an optional extra. Each model is trained twice: natural and `class_weight="balanced"`.
+**Metrics:** attack precision, attack recall, attack F1, false-positive rate, confusion matrices and the generalization gap (F1 on 2017 − F1 on 2018).
+
+## 1. Download the datasets
+
+The datasets are **not** in this repository (several GB).
+
+| Dataset | Official page | Download | Put the CSVs in |
+|---|---|---|---|
+| CIC-IDS2017 | https://www.unb.ca/cic/datasets/ids-2017.html | `MachineLearningCSV.zip`: 8 CSV files in folder `MachineLearningCVE` (~845 MB) | `Dataset1/MachineLearningCVE/` |
+| CSE-CIC-IDS2018 | https://www.unb.ca/cic/datasets/ids-2018.html | `Processed Traffic Data for ML Algorithms`: 10 CSV files (~6.9 GB) | `Dataset2/` |
+
+CSE-CIC-IDS2018 is in a public AWS S3 bucket. Download it with:
+
+```bash
+aws s3 sync --no-sign-request --region ca-central-1 "s3://cse-cic-ids2018/Processed Traffic Data for ML Algorithms/" Dataset2/
+```
+
+You can also set `DOWNLOAD_2018 = True` in the second cell of the notebook and run that cell once.
+
+```text
+Class-Imbalance/
+├── Cross_Dataset_IDS_Research.ipynb   main notebook (teaching explanations + experiments)
+├── build_notebook.py                  regenerates the notebook (clears outputs)
+├── requirements.txt
+├── Dataset1/MachineLearningCVE/       CIC-IDS2017 CSVs   (you download)
+├── Dataset2/                          CSE-CIC-IDS2018 CSVs (you download)
+└── results/
+    ├── figures/                       graphs and confusion matrices
+    └── metrics/                       result tables, feature mapping, experiment config
+```
+
+## 2. Set up Python
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows   (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+python -m ipykernel install --user --name ids-venv --display-name "Python (.venv IDS)"
+```
+
+XGBoost uses an NVIDIA GPU (CUDA) when one is available and falls back to the CPU otherwise. scikit-learn models always run on the CPU.
+
+## 3. Run
+
+Open `Cross_Dataset_IDS_Research.ipynb`, select the kernel **Python (.venv IDS)** and run all cells.
+
+- `SAMPLE_MODE = True` (Step 3) runs quickly on a 300k-row sample. These results are **preliminary**.
+- `SAMPLE_MODE = False` uses the full data for final results.
+- If the 2018 files are missing, the notebook still runs the 2017 pipeline and marks the cross-dataset results as **PENDING**.
+
+## Key data decisions (CIC-IDS2017)
+
+- Removed 308,381 exact duplicate rows and 1,396 rows with contradictory labels before splitting, so no identical flow can be in both train and test.
+- Infinity and physically impossible negative values become missing values. A median imputer fitted on the training data only fills them in. `Init_Win_bytes = -1` is kept as a valid code.
+- Dropped 5 duplicated columns and 8 constant columns, leaving 65 shared features. The 2017-to-2018 feature mapping is checked against the real 2018 headers.
+- Used a stratified random split (70/15/15). Every 2017 attack type appears in only one capture day, so a day-based split would hide whole attack families from training.
+
+## Team
+
+Raj Panchal (model training, class-weighting experiments, metrics) and Johnson Amoah (dataset preparation, feature/label alignment, preprocessing pipeline).
+
+## References
+
+- G. Engelen, V. Rimmer, W. Joosen, "Inter-dataset generalization strength of supervised machine learning methods for intrusion detection," *J. Inf. Secur. Appl.*, vol. 54, 2020.
+- I. Sharafaldin, A. H. Lashkari, A. A. Ghorbani, "Toward generating a new intrusion detection dataset and intrusion traffic characterization," *ICISSP*, 2018.
