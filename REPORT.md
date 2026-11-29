@@ -120,7 +120,7 @@ The limitations below (optimistic 2017 scores, one seed, fixed threshold, RF dep
 - **Feature equivalence is assumed:** the 2017 and 2018 CSVs come from different CICFlowMeter versions and setups. The validity check shows the features are informative within 2018, but not that they are measured identically.
 - **Label quality:** 2018 labels (for example `Infilteration`) are known to be noisy, and both datasets have documented CICFlowMeter artefacts.
 - **Single run:** one random seed, a fixed threshold of 0.5 and no confidence intervals. Small 2018 attack classes (fewer than 1,000 flows) give unstable recall.
-- **Random Forest depth 20:** chosen so the full run fits in 16 GB RAM. The earlier sample run allowed unlimited depth; the sample results were very similar.
+- **Random Forest depth 20:** chosen so the full run fits in 16 GB RAM. The earlier sample run also tried unlimited depth, and Random Forest still caught under 4% of 2018 attacks, so the picture is the same.
 - **Binary task, offline evaluation:** these are not deployment-ready detectors.
 
 ## 7. Change from the preliminary results
