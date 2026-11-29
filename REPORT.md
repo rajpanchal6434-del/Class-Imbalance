@@ -100,7 +100,21 @@ Only for Logistic Regression. LR weighting raises 2018 recall from 0.203 to 0.38
 
 **Destination Port (Experiment B).** Removing the port barely changes 2017 results (RF F1 0.998 → 0.996) and does not improve 2018 (0.026 → 0.022 natural). The port is not the reason for the poor transfer.
 
-## 5. Limitations (read before citing these numbers)
+## 5. Conclusion
+
+**Models trained on one network's traffic do not reliably detect attacks on a different network, and class weighting does not fix this.**
+
+1. **Doing well inside one dataset tells you little about a new network.** Every model scores well on held-out 2017 data (F1 0.87 for LR, about 0.998 for RF and XGBoost) and loses most of that on 2018 (F1 gaps 0.52–0.97). The ranking flips. The strongest 2017 models (RF, XGBoost) do worst on 2018, catching 1–7% of attacks, while the simplest model, Logistic Regression, keeps the most. The likely reason is that the tree models learned very specific patterns of the 2017 network, while the linear model learned broader ones.
+2. **Class imbalance mostly sets the trade-off between missed attacks and false alarms.** On 2017, weighting cuts LR's missed attacks by 80% (7,598 → 1,491) but doubles its false-alarm rate (2.7% → 5.5%). For RF and XGBoost the effect is small, because they already catch almost everything on 2017. On 2018, the larger problem is the change in traffic, not the imbalance.
+3. **Class weighting is not a fix for a new network.** It helps only LR on 2018 (recall 0.20 → 0.38, F1 0.26 → 0.35) and raises its false-alarm rate to 10.8%, over a million false alarms. It changes almost nothing for RF and slightly hurts XGBoost. Weighting shifts how cautious a model is within what it learned from 2017; it cannot teach it what unfamiliar 2018 attacks look like.
+4. **The drop is real, not a bug.** An RF trained on 2018 itself with the same 65 features reaches F1 0.945. The features work on 2018; the two networks' traffic simply looks different (for example, typical connection settings and flow durations).
+5. **Accuracy is misleading for this problem.** On 2018, the RF scores 88% accuracy while missing 98.6% of attacks, and labelling every flow "normal" would already score 88.3%. Recall, precision, F1 and the false-alarm rate show what actually happened.
+
+**What this means in practice.** An IDS trained on a public benchmark should not be deployed on a different network without testing it on that network. Models should be judged by how well they work on another dataset, not only on a test split of the same one. Fixing the problem will likely need data from the new network (retraining, fine-tuning or domain adaptation); reweighting the training data alone is not enough.
+
+The limitations below (optimistic 2017 scores, one seed, fixed threshold, RF depth 20, noisy 2018 labels, small attack types) do not change this conclusion: the drop is very large and consistent across all models.
+
+## 6. Limitations (read before citing these numbers)
 
 - **Optimistic 2017 scores:** a random split puts near-duplicate flows from one attack session in both train and test. A day split is impossible because each 2017 attack type appears in only one session.
 - **Feature equivalence is assumed:** the 2017 and 2018 CSVs come from different CICFlowMeter versions and setups. The validity check shows the features are informative within 2018, but not that they are measured identically.
@@ -109,11 +123,11 @@ Only for Logistic Regression. LR weighting raises 2018 recall from 0.203 to 0.38
 - **Random Forest depth 20:** chosen so the full run fits in 16 GB RAM. The earlier sample run allowed unlimited depth; the sample results were very similar.
 - **Binary task, offline evaluation:** these are not deployment-ready detectors.
 
-## 6. Change from the preliminary results
+## 7. Change from the preliminary results
 
 The earlier sample run (300k 2017 rows; 150k rows per 2018 file) gave the same picture: LR weighted best on 2018 (F1 0.383 → now 0.350), trees near zero (RF 0.070 → now 0.026), within-2018 diagnostic ≈ 0.85 (now 0.945). The full run uses each 2018 day in its true proportion. The sample took the same number of rows from every file, which over-represented small attack days.
 
-## 7. Files
+## 8. Files
 
 - Tables: `results/metrics/` (`within_dataset_results.csv`, `cross_dataset_results.csv`, `generalization_gap.csv`, `class_weighting_effect_2017.csv` / `_2018.csv`, `per_attack_recall_2017_test.csv` / `_2018.csv`, `validity_check_within_2018.csv`, `validation_model_selection.csv`, `dataset_2018_files.csv`, `dataset_2018_labels.csv`, `experiment_config.json`, `final_summary.txt`)
 - Figures: `results/figures/` (confusion matrices for 2017 test and 2018, model comparison per dataset, generalization gap, natural vs weighted, recall and FPR comparisons, RF feature importance)
