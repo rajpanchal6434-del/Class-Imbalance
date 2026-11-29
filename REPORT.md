@@ -45,7 +45,7 @@ Both datasets have known quality problems. Engelen et al. [10] analysed CIC-IDS2
 
 ### 2.3 Cross-dataset generalization
 
-The closest work to this project is the study by D'hooge et al. [1]. They trained a range of supervised classifiers on CIC-IDS2017 and tested them on CSE-CIC-IDS2018. Within one dataset the models performed very well, but these results largely failed to carry over to the other dataset, and performance varied strongly between attack classes. Their conclusion, that a high intra-dataset score is not evidence of a generally useful detector, is the starting point for our RQ1. Sarhan et al. [12] noted that different datasets use different feature sets, which prevents fair comparison, and proposed a common NetFlow-based feature set to support evaluation across datasets.
+The closest work to this project is the study by D'hooge et al. [1]. They compared twelve supervised algorithms on CIC-IDS2017 and CSE-CIC-IDS2018, focusing on attack classes present in both datasets (DoS and botnet traffic). Their results question the assumption that strong performance within one dataset implies strong performance on another. This finding, that a high intra-dataset score is not evidence of a generally useful detector, is the starting point for our RQ1. Our study extends it with the full datasets, every attack type mapped to a binary label, and a direct comparison of natural and class-weighted training. Sarhan et al. [12] noted that different datasets use different feature sets, which prevents fair comparison, and proposed a common NetFlow-based feature set to support evaluation across datasets.
 
 From a machine learning point of view, this is the problem of **dataset shift**: the training and test data come from different distributions [13], [14]. Moreno-Torres et al. [13] distinguish covariate shift (the inputs change), prior-probability shift (the class proportions change) and concept shift (the relationship between inputs and labels changes). A move from one network to another can cause all three. The typical values of flow features change, the share of attacks changes, and the same attack name can produce different traffic when another tool or setting is used.
 
@@ -211,7 +211,7 @@ The earlier sample run (300k 2017 rows; 150k rows per 2018 file) gave the same p
 
 [10] G. Engelen, V. Rimmer, and W. Joosen, "Troubleshooting an intrusion detection dataset: The CICIDS2017 case study," in *Proc. IEEE Secur. Privacy Workshops (SPW)*, 2021, pp. 7–12.
 
-[11] L. Liu, G. Engelen, T. Lynar, D. Essam, and W. Joosen, "Error prevalence in NIDS datasets: A case study on CIC-IDS-2017 and CSE-CIC-IDS-2018," in *Proc. IEEE Conf. Commun. Netw. Secur. (CNS)*, 2022.
+[11] L. Liu, G. Engelen, T. Lynar, D. Essam, and W. Joosen, "Error prevalence in NIDS datasets: A case study on CIC-IDS-2017 and CSE-CIC-IDS-2018," in *Proc. IEEE Conf. Commun. Netw. Secur. (CNS)*, 2022, pp. 254–262, doi: 10.1109/CNS56114.2022.9947235.
 
 [12] M. Sarhan, S. Layeghy, and M. Portmann, "Towards a standard feature set for network intrusion detection system datasets," *Mobile Netw. Appl.*, vol. 27, pp. 357–370, 2022.
 
