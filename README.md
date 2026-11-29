@@ -42,7 +42,8 @@ Class-Imbalance/
 ├── Dataset2/                          CSE-CIC-IDS2018 CSVs (you download)
 └── results/
     ├── figures/                       graphs and confusion matrices
-    └── metrics/                       result tables, feature mapping, experiment config
+    ├── metrics/                       result tables, feature mapping, experiment config
+    └── models/                        the 8 trained models (see section 4)
 ```
 
 ## 2. Set up Python
@@ -78,6 +79,58 @@ The full write-up is in **[REPORT.md](REPORT.md)**. The models were trained on 1
 | XGBoost (GPU) | class-weighted | 0.998 | 0.116 | 0.062 | 0.07% |
 
 All models lose most of their performance on the new network. Class weighting helps only Logistic Regression, and it costs extra false alarms. An RF trained on 2018 itself with the same features reaches F1 0.945, so the drop comes from dataset shift, not from the feature mapping.
+
+## 4. Use the trained models
+
+The 8 trained models from the full run are in `results/models/`. You can use them without re-running the notebook. Each file is a complete scikit-learn pipeline: the median imputer (and the scaler for Logistic Regression), fitted on the 2017 training data, plus the model.
+
+| File | Model | Input features |
+|---|---|---|
+| `logistic_regression_natural.joblib` / `_class_weighted.joblib` | Logistic Regression | 65 |
+| `random_forest_natural.joblib` / `_class_weighted.joblib` | Random Forest (200 trees, depth 20) | 65 |
+| `xgboost_natural.joblib` / `_class_weighted.joblib` | XGBoost | 65 |
+| `random_forest_no_port_natural.joblib` / `_class_weighted.joblib` | Random Forest without `Destination Port` | 64 |
+
+**Predict on CIC-IDS2017-style data:**
+
+```python
+import joblib
+import numpy as np
+import pandas as pd
+
+model = joblib.load("results/models/random_forest_natural.joblib")
+features = pd.read_csv("results/metrics/selected_features.csv")["feature"].tolist()   # 65 names, in order
+
+df = pd.read_csv("Dataset1/MachineLearningCVE/Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv")
+df.columns = df.columns.str.strip()                      # 2017 headers have leading spaces
+X = df[features].replace([np.inf, -np.inf], np.nan)      # the imputer fills missing values, not infinity
+
+pred = model.predict(X)                  # 0 = normal, 1 = attack
+prob = model.predict_proba(X)[:, 1]      # probability of attack
+```
+
+**Predict on CSE-CIC-IDS2018 data.** 2018 uses shorter column names, so rename them to the 2017 names first with the saved mapping:
+
+```python
+mapping = pd.read_csv("results/metrics/feature_mapping_2017_2018.csv")
+mapping = mapping[mapping["CIC-IDS2017 feature"].isin(features)]
+to_2017 = dict(zip(mapping["CSE-CIC-IDS2018 feature"], mapping["CIC-IDS2017 feature"]))
+
+df18 = pd.read_csv("Dataset2/Friday-02-03-2018_TrafficForML_CICFlowMeter.csv")
+df18.columns = df18.columns.str.strip()
+df18 = df18[df18["Label"] != "Label"]                    # some 2018 files repeat the header row
+X18 = (df18.rename(columns=to_2017)[features]
+       .apply(pd.to_numeric, errors="coerce")
+       .replace([np.inf, -np.inf], np.nan))
+pred18 = model.predict(X18)
+```
+
+**Notes**
+- The columns must have the 2017 names and the order in `selected_features.csv`. For the `no_port` models, drop `Destination Port`: `X.drop(columns=["Destination Port"])`.
+- XGBoost was trained on the GPU. On a computer without a GPU, switch it to the CPU after loading: `model.named_steps["model"].set_params(device="cpu")`.
+- Load the models with the library versions in `requirements.txt`. Other scikit-learn or XGBoost versions may fail to load them or give warnings.
+- For a large file, predict in chunks (for example 1 million rows at a time) to save memory.
+- These models detect attacks well on 2017-like traffic but poorly on other networks (see [REPORT.md](REPORT.md)). Use them for study and comparison, not as a ready-made IDS.
 
 ## Key data decisions (CIC-IDS2017)
 
