@@ -1,22 +1,31 @@
 ==============================================================================
 CROSS-DATASET IDS UNDER CLASS IMBALANCE - FINAL SUMMARY
-Run mode: SAMPLE (preliminary)
-!! PRELIMINARY: sample mode. Re-run with SAMPLE_MODE = False for report numbers. !!
+Run mode: FULL (final)
 ==============================================================================
-CIC-IDS2017 cleaned rows: 2,520,966 | used for modelling: 300,000
-Split: train 210,000 | validation 45,000 | test 45,000
-CSE-CIC-IDS2018: NOT AVAILABLE - cross-dataset experiment PENDING
+CIC-IDS2017 cleaned rows: 2,520,966 | used for modelling: 2,520,966
+Split: train 1,764,676 | validation 378,145 | test 378,145
+CSE-CIC-IDS2018: 11,515,489 unique flows evaluated
 Features used: 65 (Experiment B without Destination Port: 64)
 Models: Logistic Regression, Random Forest, XGBoost | strategies: natural, class-weighted
 
-Best on 2017 test (attack F1): XGBoost (natural) F1=0.9984 recall=0.9983 FPR=0.0003
-Lowest FPR on 2017 test: Random Forest (natural) FPR=0.00024
-Best on 2018 / generalization gap: PENDING
+Best on 2017 test (attack F1): XGBoost (natural) F1=0.9985 recall=0.9987 FPR=0.0003
+Lowest FPR on 2017 test: Random Forest (natural) FPR=0.00028
+Best on 2018 (attack F1): Logistic Regression (class-weighted) F1=0.3497 recall=0.3835 FPR=0.1077
+Gap Logistic Regression (natural): F1 0.8742 -> 0.2632 (gap +0.6110)
+Gap Random Forest (natural): F1 0.9975 -> 0.0259 (gap +0.9716)
+Gap Logistic Regression (class-weighted): F1 0.8697 -> 0.3497 (gap +0.5200)
+Gap Random Forest (class-weighted): F1 0.9977 -> 0.0285 (gap +0.9692)
+Gap XGBoost (natural): F1 0.9985 -> 0.1316 (gap +0.8669)
+Gap XGBoost (class-weighted): F1 0.9982 -> 0.1157 (gap +0.8824)
 
 Class weighting (weighted - natural) on 2017 test:
-  Logistic Regression: recall +0.0987, FPR +0.0287, F1 -0.0045
-  Random Forest: recall +0.0037, FPR +0.0004, F1 +0.0008
-  XGBoost: recall +0.0004, FPR +0.0002, F1 -0.0002
+  Logistic Regression: recall +0.0958, FPR +0.0274, F1 -0.0045
+  Random Forest: recall +0.0028, FPR +0.0005, F1 +0.0002
+  XGBoost: recall +0.0009, FPR +0.0003, F1 -0.0004
+Class weighting on 2018:
+  Logistic Regression: recall +0.1800, FPR +0.0621, F1 +0.0865
+  Random Forest: recall +0.0013, FPR -0.0001, F1 +0.0026
+  XGBoost: recall -0.0090, FPR +0.0001, F1 -0.0158
 
 Main limitations: lab-generated 2017/2018 data; assumed feature equivalence across
 CICFlowMeter versions; known CICFlowMeter errors; random (not session) split;

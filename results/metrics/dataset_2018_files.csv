@@ -1,0 +1,11 @@
+file,rows_in_file,rows_used,unique_rows_kept,seconds
+Friday-02-03-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,823430,50.8
+Friday-16-02-2018_TrafficForML_CICFlowMeter.csv,1048574,1048574,591896,44.4
+Friday-23-02-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,869484,54.0
+Thuesday-20-02-2018_TrafficForML_CICFlowMeter.csv,7948748,7948748,5973993,391.1
+Thursday-01-03-2018_TrafficForML_CICFlowMeter.csv,331100,331100,246645,16.3
+Thursday-15-02-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,754669,52.5
+Thursday-22-02-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,783996,52.6
+Wednesday-14-02-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,576016,46.2
+Wednesday-21-02-2018_TrafficForML_CICFlowMeter.csv,1048575,1048575,561368,43.0
+Wednesday-28-02-2018_TrafficForML_CICFlowMeter.csv,613071,613071,333992,29.1

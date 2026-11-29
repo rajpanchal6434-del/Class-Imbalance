@@ -1,0 +1,16 @@
+Label,flows,percent
+Benign,10163416,88.2587
+DDoS attacks-LOIC-HTTP,575012,4.9934
+DDOS attack-HOIC,198861,1.7269
+DoS attacks-Hulk,145199,1.2609
+Bot,144535,1.2551
+Infilteration,140610,1.2211
+SSH-Bruteforce,94048,0.8167
+DoS attacks-GoldenEye,41392,0.3594
+DoS attacks-Slowloris,9712,0.0843
+DDOS attack-LOIC-UDP,1730,0.015
+Brute Force -Web,553,0.0048
+Brute Force -XSS,228,0.002
+SQL Injection,84,0.0007
+DoS attacks-SlowHTTPTest,55,0.0005
+FTP-BruteForce,54,0.0005

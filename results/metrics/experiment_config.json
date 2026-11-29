@@ -1,9 +1,9 @@
 {
-  "run_mode": "SAMPLE (preliminary)",
+  "run_mode": "FULL (final)",
   "random_state": 42,
-  "sample_mode": true,
+  "sample_mode": false,
   "sample_size": 300000,
-  "max_2018_rows_per_file": 150000,
+  "max_2018_rows_per_file": null,
   "split": {
     "train": 0.7,
     "val": 0.15,
@@ -16,15 +16,14 @@
   ],
   "rf_n_estimators": 200,
   "rf_max_depth_grid": [
-    null,
     20
   ],
   "selected_params": {
     "Logistic Regression | natural": "10.0",
     "Random Forest | natural": "20",
-    "Logistic Regression | class-weighted": "10.0",
+    "Logistic Regression | class-weighted": "1.0",
     "Random Forest | class-weighted": "20",
-    "XGBoost | natural": "6",
+    "XGBoost | natural": "10",
     "XGBoost | class-weighted": "10"
   },
   "n_features": 65,
@@ -95,7 +94,7 @@
     "Idle Max",
     "Idle Min"
   ],
-  "has_2018": false,
+  "has_2018": true,
   "duplicate_policy": "exact duplicates removed; contradictory-label vectors removed; before split",
   "invalid_value_policy": "inf and impossible negatives -> NaN -> median imputer fitted on X_train",
   "libraries": {

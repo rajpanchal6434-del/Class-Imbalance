@@ -308,6 +308,9 @@ import joblib
 # Hide repeated, harmless warnings so outputs stay readable
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=UserWarning)
+# ...but ALWAYS show real training problems (e.g. "model did not converge")
+from sklearn.exceptions import ConvergenceWarning
+warnings.filterwarnings("always", category=ConvergenceWarning)
 
 # Display settings: show more columns, fewer decimals
 pd.set_option("display.max_columns", 100)
@@ -356,9 +359,11 @@ RANDOM_STATE  = 42          # fixed seed -> reproducible results
 SAMPLE_MODE   = True        # True = fast development run; False = FINAL full-data run
 SAMPLE_SIZE   = 300_000     # 2017 rows used in sample mode (after cleaning)
 
-# 2018 is very large (~16 million rows). Limit rows per file to protect memory.
-MAX_2018_ROWS_PER_FILE = 150_000 if SAMPLE_MODE else 1_000_000   # None = read everything
+# 2018 is very large (~16 million rows). Sample mode reads a random part of each file;
+# full mode reads EVERY row (chunk by chunk, so memory stays under control).
+MAX_2018_ROWS_PER_FILE = 150_000 if SAMPLE_MODE else None        # None = read everything
 CHUNK_SIZE    = 250_000     # rows read at a time from each 2018 file
+PREDICT_CHUNK = 1_000_000   # rows predicted at a time (protects memory on 16M rows)
 
 # Split proportions: 70% train, 15% validation, 15% test
 TEST_SIZE = 0.15
@@ -367,7 +372,7 @@ VAL_SIZE  = 0.15
 # Model settings (small grids, chosen on the VALIDATION set only)
 LR_C_GRID          = [0.1, 1.0, 10.0]       # Logistic Regression regularisation strength
 RF_N_ESTIMATORS    = 200                    # number of trees
-RF_MAX_DEPTH_GRID  = [None, 20]             # None = trees grow fully
+RF_MAX_DEPTH_GRID  = [20]                   # depth 20 keeps the forests small enough for laptop memory
 N_JOBS             = -1                     # use all CPU cores
 
 RUN_PORT_EXPERIMENT = True   # Step 22: also test WITHOUT Destination Port
@@ -538,13 +543,14 @@ Loading everything at once could crash a 16 GB laptop. So we:
 1. **List the files first** (sizes, count).
 2. **Read only the columns we need** (the shared features + label).
 3. **Read in chunks** (pieces of `CHUNK_SIZE` rows), so only a small piece is in memory at a time.
-4. **Limit rows per file** (`MAX_2018_ROWS_PER_FILE`) and take a **random sample** from each chunk,
-   so every attack day is represented.
-5. Store numbers as `float32` (half the memory of the default).
+4. **Sample mode:** keep a **random part** of each chunk (`MAX_2018_ROWS_PER_FILE` rows per file),
+   so every attack day is represented. **Full mode:** keep **every** row.
+5. Clean each chunk immediately, store numbers as `float32`, let every model predict it, keep only
+   the counts, then discard the chunk (Step 34).
 
 ```text
-2018 file --> read 250k rows --> keep needed columns --> random sample --> append
-          --> read next 250k  --> ...                                  --> df_2018_raw
+2018 file --> read 250k rows --> clean + dedup --> all models predict --> add to counts
+          --> discard chunk --> read next 250k --> ...      --> final metrics
 ```
 
 **If the 2018 files are not available**, the notebook says so clearly and continues with the
@@ -1036,7 +1042,8 @@ def clean_invalid_values(df):
         must_be_positive = any(k in col for k in NON_NEGATIVE_KEYWORDS) and "Init_Win" not in col
         n_neg = int((df[col] < 0).sum()) if must_be_positive else 0
         if n_inf or n_neg:
-            df[col] = df[col].astype("float64")
+            if df[col].dtype.kind != "f":          # integers cannot hold NaN -> convert
+                df[col] = df[col].astype("float64")
             df.loc[np.isinf(df[col]), col] = np.nan
             if must_be_positive:
                 df.loc[df[col] < 0, col] = np.nan
@@ -1403,7 +1410,7 @@ md(r"""
 label keeps the same proportion as in the full data (so rare attacks are not lost by accident).
 We store features as `float32` to halve memory use.
 
-`X_2018` / `y_2018` are created in Step 34 (only if the 2018 files exist).
+The 2018 data is tested in Step 34, chunk by chunk (only if the 2018 files exist).
 """)
 
 code(r"""
@@ -1495,6 +1502,11 @@ X_val, X_test_2017, y_val, y_test_2017, lab_val, lab_test = train_test_split(
     random_state=RANDOM_STATE, stratify=stratify_key(lab_temp))
 del X_temp, y_temp, lab_temp
 
+# Remember the sizes, then free the big 2017 tables (the splits above are separate copies)
+N_CLEAN_2017, N_MODEL_2017 = len(df_2017), len(X_2017)
+del X_2017, y_2017, df_model, df_2017
+import gc; gc.collect()
+
 split_table = pd.DataFrame({
     "rows": [len(y_train), len(y_val), len(y_test_2017)],
     "normal": [int((y == 0).sum()) for y in (y_train, y_val, y_test_2017)],
@@ -1547,7 +1559,7 @@ Random Forest pipeline:         X ──> Imputer(median) ───────�
 
 **Why does this prevent leakage?** When we call `pipeline.fit(X_train, y_train)`, the median and
 the mean/std are learned **only from `X_train`**. When we later call
-`pipeline.predict(X_test_2017)` or `pipeline.predict(X_2018)`, those **same** training values are
+`pipeline.predict(X_test_2017)` or `pipeline.predict(<a 2018 chunk>)`, those **same** training values are
 reused; nothing is re-learned from the test or 2018 data.
 """)
 
@@ -1978,38 +1990,73 @@ md(r"""
 ---
 # PHASE 13 — CROSS-DATASET TESTING (CSE-CIC-IDS2018)
 
-## Step 34: Prepare the 2018 evaluation data
+## Step 34: Prepare and test the 2018 data, one piece at a time
 
 We apply **exactly the same rules** as for 2017:
-1. Read only the mapped 2018 columns + `Label` (chunked, memory-safe).
+1. Read only the mapped 2018 columns + `Label`, **chunk by chunk**.
 2. **Verify** every mapped column name exists. Stop with a clear message if not.
 3. Rename 2018 columns to the 2017 names, in the **same order**.
 4. Remove repeated header lines (some 2018 CSVs contain the header row again in the middle).
-5. Convert to numbers; inf / impossible negatives → NaN (same fixed rules).
+5. Convert to numbers; inf / impossible negatives → NaN (the same fixed rules, applied per chunk).
 6. Remove exact duplicates, and map labels to binary (`Benign` → 0, everything else → 1).
 
 We **do not fit anything** on 2018: the imputer, scaler and models are the ones already trained on
 2017 `X_train`.
+
+**Memory design (streaming).** The full 2018 data has about 16 million rows. Holding all of it in
+memory next to 8 trained models does not fit on a laptop with 16 GB RAM. So we never build one big
+2018 table. Instead, for every chunk of 250,000 rows we:
+1. clean it and remove duplicates;
+2. let **every** model predict it;
+3. add the results to running **counts** (TN, FP, FN, TP per model, and caught attacks per attack type);
+4. throw the chunk away and read the next one.
+
+Every unique 2018 flow is still tested exactly once. The final numbers are identical to testing the
+whole table at once, because the metrics only depend on these counts.
+
+**Duplicates across chunks.** Each row gets a **fingerprint**: a 64-bit number computed from all its
+values plus its label. Identical rows always get the same fingerprint. We keep a sorted list of the
+fingerprints seen so far (8 bytes per row, about 130 MB in total) and skip any row whose fingerprint
+was already seen. The chance that two *different* rows share a fingerprint is negligible (about
+1 in 100,000 for the whole dataset). For 2017 we compared whole rows directly.
+
+We also keep a small **random sample** of the unique 2018 rows (about 8%). It is only used for
+the unit check below and the validity diagnostic in Step 35b, never for the main results.
 """)
 
 code(r"""
-def load_2018(folder, features_2017, max_rows_per_file, chunk_size):
+def row_fingerprints(X, labels=None):
+    # One 64-bit number per row; identical rows -> identical numbers
+    h = pd.util.hash_pandas_object(X, index=False).to_numpy()
+    if labels is not None:
+        h = h ^ (pd.util.hash_pandas_object(labels, index=False).to_numpy() * np.uint64(0x9E3779B97F4A7C15))
+    return h
+
+def in_sorted(sorted_array, values):
+    # True where a value appears in an already-sorted array (fast lookup, no extra copies)
+    if len(sorted_array) == 0:
+        return np.zeros(len(values), dtype=bool)
+    pos = np.searchsorted(sorted_array, values).clip(max=len(sorted_array) - 1)
+    return sorted_array[pos] == values
+
+def stream_2018(folder, features_2017, max_rows_per_file, chunk_size, summary, invalid_counts):
+    # Yields (file name, unique cleaned features, labels) one chunk at a time
     wanted_2018 = {FEATURE_MAP_2017_TO_2018[f]: f for f in features_2017}
-    parts, summary = [], []
+    seen = np.empty(0, dtype=np.uint64)          # sorted fingerprints of every row kept so far
+
     for path in sorted(Path(folder).glob("*.csv")):
         header = [c.strip() for c in pd.read_csv(path, nrows=0).columns]
         missing = [c for c in wanted_2018 if c not in header]
         if missing:
             raise ValueError(f"{path.name} is missing mapped columns: {missing}\n"
                              "-> Fix FEATURE_MAP_2017_TO_2018 (Step 21) before continuing.")
-        start, kept, read = time.time(), [], 0
+        start, read, used, kept = time.time(), 0, 0, 0
 
-        # Count lines first (fast) so we know what fraction of each chunk to keep
-        with open(path, "rb") as fh:
-            n_lines = sum(buf.count(b"\n") for buf in iter(lambda: fh.read(1 << 24), b""))
         keep_fraction = 1.0
-        if max_rows_per_file and n_lines > max_rows_per_file:
-            keep_fraction = max_rows_per_file / n_lines
+        if max_rows_per_file:   # sample mode: count lines to know what fraction to keep
+            with open(path, "rb") as fh:
+                n_lines = sum(buf.count(b"\n") for buf in iter(lambda: fh.read(1 << 24), b""))
+            keep_fraction = min(1.0, max_rows_per_file / n_lines)
 
         reader = pd.read_csv(path, usecols=lambda c: c.strip() in wanted_2018 or c.strip() == "Label",
                              chunksize=chunk_size, low_memory=False, dtype=str)
@@ -2019,91 +2066,217 @@ def load_2018(folder, features_2017, max_rows_per_file, chunk_size):
             read += len(chunk)
             if keep_fraction < 1.0:                                       # sample THIS chunk only
                 chunk = chunk.sample(frac=keep_fraction, random_state=RANDOM_STATE + i)
-            chunk = chunk.rename(columns=wanted_2018)
-            for col in features_2017:                                     # text -> numbers, per chunk
-                chunk[col] = pd.to_numeric(chunk[col], errors="coerce").astype("float32")
-            kept.append(chunk)
-        df_file = pd.concat(kept, ignore_index=True)
-        del kept
-        if max_rows_per_file and len(df_file) > max_rows_per_file:
-            df_file = df_file.sample(max_rows_per_file, random_state=RANDOM_STATE)
-        df_file["Label"] = df_file["Label"].str.strip()
-        df_file["source_file"] = path.stem
-        parts.append(df_file[features_2017 + ["Label", "source_file"]])
-        summary.append({"file": path.name, "rows_in_file": read, "rows_kept": len(df_file),
-                        "seconds": round(time.time() - start, 1)})
-    return pd.concat(parts, ignore_index=True), pd.DataFrame(summary)
+            chunk = chunk.rename(columns=wanted_2018).reset_index(drop=True)
+            feats = chunk[features_2017].apply(pd.to_numeric, errors="coerce").astype("float32")
+            labels = chunk["Label"].str.strip()
+            del chunk
+            report = clean_invalid_values(feats)                          # same fixed rules as 2017
+            if len(report):
+                invalid_counts.loc[report.index] += report.values
+            used += len(feats)
+
+            h = row_fingerprints(feats, labels)
+            keep = ~pd.Series(h).duplicated().to_numpy() & ~in_sorted(seen, h)
+            seen = np.sort(np.concatenate([seen, np.sort(h[keep])]), kind="stable")
+            kept += int(keep.sum())
+            yield path.name, feats[keep].reset_index(drop=True), labels[keep].reset_index(drop=True)
+
+        summary.append({"file": path.name, "rows_in_file": read, "rows_used": used,
+                        "unique_rows_kept": kept, "seconds": round(time.time() - start, 1)})
+        print(f"  {path.name}: {used:,} rows read, {kept:,} new unique rows tested "
+              f"({time.time() - start:.0f}s)", flush=True)
+
+DIAG_KEEP = 1.0 if SAMPLE_MODE else 0.08        # share of unique 2018 rows kept for Step 35b
 
 if HAS_2018:
     start = time.time()
-    df_2018_raw, load_summary_2018 = load_2018(DATA_2018_DIR, FEATURES_A,
-                                               MAX_2018_ROWS_PER_FILE, CHUNK_SIZE)
+    train_fp = np.sort(row_fingerprints(X_train))                 # for the overlap check
+    model_keys = list(all_models)
+    counts_2018 = {key: np.zeros((2, 2), dtype=np.int64) for key in model_keys}  # confusion counts
+    caught_2018 = {key: pd.Series(dtype="int64") for key in model_keys}         # attacks caught per label
+    label_counts_2018 = pd.Series(dtype="int64")
+    predict_seconds = {key: 0.0 for key in model_keys}
+    load_summary, invalid_counts = [], pd.DataFrame(0, index=FEATURES_A, columns=["inf_to_nan", "negative_to_nan"])
+    overlap = n_unique_2018 = 0
+    diag_X, diag_labels = [], []
+    rng = np.random.RandomState(RANDOM_STATE)
+
+    for file_name, Xc, lc in stream_2018(DATA_2018_DIR, FEATURES_A, MAX_2018_ROWS_PER_FILE, CHUNK_SIZE,
+                                         load_summary, invalid_counts):
+        if len(Xc) == 0:
+            continue
+        assert list(Xc.columns) == list(X_train.columns), "Feature order differs between 2017 and 2018!"
+        yc = to_binary(lc).to_numpy()
+        n_unique_2018 += len(Xc)
+        label_counts_2018 = label_counts_2018.add(lc.value_counts(), fill_value=0)
+        overlap += int(in_sorted(train_fp, row_fingerprints(Xc)).sum())
+
+        for key in model_keys:
+            pipe, feats, feat_name = all_models[key]
+            t = time.time()
+            pred = pipe.predict(Xc[feats]).astype("int8")
+            predict_seconds[key] += time.time() - t
+            counts_2018[key] += confusion_matrix(yc, pred, labels=[0, 1])
+            caught_2018[key] = caught_2018[key].add(
+                pd.Series(pred == 1).groupby(lc.to_numpy()).sum(), fill_value=0)
+
+        take = rng.rand(len(Xc)) < DIAG_KEEP
+        diag_X.append(Xc[take]); diag_labels.append(lc[take])
+        del Xc, lc, yc
+
+    del train_fp; gc.collect()
+    X_diag_2018 = pd.concat(diag_X, ignore_index=True)
+    labels_diag_2018 = pd.concat(diag_labels, ignore_index=True)
+    del diag_X, diag_labels; gc.collect()
+
+    load_summary_2018 = pd.DataFrame(load_summary)
+    invalid_report_2018 = invalid_counts[(invalid_counts > 0).any(axis=1)]
+    rows_before_2018 = int(load_summary_2018["rows_used"].sum())
+    N_UNIQUE_2018 = n_unique_2018
     display(load_summary_2018)
-    print(f"df_2018_raw: {df_2018_raw.shape} loaded in {time.time() - start:.1f}s")
+    print(f"Rows read (after removing repeated header lines): {rows_before_2018:,}")
+    print(f"Duplicates removed: {rows_before_2018 - N_UNIQUE_2018:,} "
+          f"({(rows_before_2018 - N_UNIQUE_2018) / rows_before_2018:.2%}) -> {N_UNIQUE_2018:,} unique flows tested")
+    print(f"Read, cleaned and tested in {time.time() - start:.0f}s")
+    print("Prediction time per model (s):", {f"{m} | {s}": round(v) for (m, s), v in predict_seconds.items()})
+    print("Invalid values converted to NaN (2018):"); display(invalid_report_2018)
     feature_mapping_table["Decision"] = feature_mapping_table["Decision"].str.replace(
         "verify name in 2018 at Step 34", "verified: column found in every 2018 file")
 else:
     print("PENDING: CSE-CIC-IDS2018 not available - Step 34 skipped.")
 """)
 
+md(r"""
+**Checks on the 2018 data:** label counts, overlap with the 2017 training data, and a unit sanity
+check (typical values should be of a similar size in both datasets). The medians come from the
+random sample kept above.
+""")
+
 code(r"""
 if HAS_2018:
-    df_2018 = df_2018_raw
-    report_2018 = clean_invalid_values(df_2018)
-    print("Invalid values converted to NaN (2018):"); display(report_2018)
+    label_table_2018 = label_counts_2018.astype("int64").sort_values(ascending=False).to_frame("flows")
+    label_table_2018["percent"] = (label_table_2018["flows"] / N_UNIQUE_2018 * 100).round(4)
+    print("2018 labels (unique flows):"); display(label_table_2018)
+    assert any(str(l).upper() == "BENIGN" for l in label_table_2018.index), "No 'Benign' label found in 2018"
+    n_attack_2018 = int(label_table_2018.loc[[l for l in label_table_2018.index if str(l).upper() != "BENIGN"],
+                                             "flows"].sum())
+    print(f"Unique 2018 flows: {N_UNIQUE_2018:,} | attack share {n_attack_2018 / N_UNIQUE_2018:.2%}")
+    print(f"2018 rows identical to a 2017 training row: {overlap:,} ({overlap / N_UNIQUE_2018:.2%})")
 
-    before = len(df_2018)
-    df_2018 = df_2018.drop_duplicates(subset=FEATURES_A + ["Label"])
-    print(f"2018 duplicates removed: {before - len(df_2018):,} ({(before - len(df_2018)) / before:.2%})")
-
-    print("2018 labels:"); display(df_2018["Label"].value_counts().to_frame("flows"))
-    df_2018["Binary_Label"] = to_binary(df_2018["Label"])
-    assert df_2018["Label"].str.upper().eq("BENIGN").any(), "No 'Benign' label found in 2018 - check labels"
-
-    X_2018 = df_2018[FEATURES_A].astype("float32")
-    y_2018 = df_2018["Binary_Label"].astype("int8")
-    labels_2018 = df_2018["Label"]
-
-    assert list(X_2018.columns) == list(X_train.columns), "Feature order differs between 2017 and 2018!"
-    print(f"X_2018 {X_2018.shape} | attack share {y_2018.mean():.2%}")
-
-    # Do any 2017 TRAINING flows appear identically in 2018? (overlap check)
-    h_train = set(pd.util.hash_pandas_object(X_train, index=False))
-    overlap = pd.util.hash_pandas_object(X_2018, index=False).isin(h_train).sum()
-    print(f"2018 rows identical to a 2017 training row: {overlap:,} ({overlap / len(X_2018):.2%})")
-
-    # Unit sanity check: medians of a few features should be of similar magnitude
     check_cols = ["Flow Duration", "Total Length of Fwd Packets", "Flow IAT Mean", "Init_Win_bytes_forward"]
     display(pd.DataFrame({"2017 train median": X_train[check_cols].median(),
-                          "2018 median": X_2018[check_cols].median()}))
+                          f"2018 median (sample of {len(X_diag_2018):,})": X_diag_2018[check_cols].median()}))
     print("CHECKPOINT PASSED: 2018 features aligned with 2017 (same names, same order).")
 else:
-    X_2018 = y_2018 = None
     print("PENDING: no 2018 data.")
 """)
 
 md(r"""
-## Step 35: Test all finalized models on 2018
+## Step 35: Cross-dataset results for all finalized models
 
-**This is the main experiment.** Models trained only on 2017 now see traffic from a different
-network, a different year, and partly different attack tools.
+**This is the main experiment.** Models trained only on 2017 have now seen every unique 2018 flow:
+traffic from a different network, a different year, and partly different attack tools. Here we turn
+the counts collected in Step 34 into the same metrics as for 2017.
 """)
 
 code(r"""
+def scores_from_counts(cm):
+    # Same metrics as evaluate(), computed from a 2x2 confusion matrix [[TN, FP], [FN, TP]]
+    tn, fp, fn, tp = (int(v) for v in cm.ravel())
+    precision, recall = safe_divide(tp, tp + fp), safe_divide(tp, tp + fn)
+    return {"accuracy": safe_divide(tp + tn, tn + fp + fn + tp), "attack_precision": precision,
+            "attack_recall": recall, "attack_f1": safe_divide(2 * precision * recall, precision + recall),
+            "false_positive_rate": safe_divide(fp, fp + tn), "true_negative_rate": safe_divide(tn, tn + fp),
+            "TN": tn, "FP": fp, "FN": fn, "TP": tp}
+
+def plot_confusion_counts(cm, title, filename):
+    fig, ax = plt.subplots(figsize=(5, 4))
+    ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=["Normal", "Attack"]).plot(
+        values_format=",d", cmap="Blues", colorbar=False, ax=ax)
+    ax.set_title(title, fontsize=10)
+    plt.tight_layout(); save_fig(filename); plt.show()
+
+# Check: on a known example, counts-based scores equal evaluate()
+_t, _p = np.array([0, 0, 0, 0, 1, 1, 1, 1]), np.array([0, 0, 0, 1, 1, 1, 0, 0])
+assert scores_from_counts(confusion_matrix(_t, _p, labels=[0, 1])) == evaluate(_t, _p)
+
 cross_rows = []
 if HAS_2018:
     for (model, strategy), (pipe, feats, feat_name) in all_models.items():
-        y_pred = pipe.predict(X_2018[feats])
-        cross_rows.append(results_row(model, strategy, "CSE-CIC-IDS2018", feat_name,
-                                      evaluate(y_2018, y_pred)))
+        cm = counts_2018[(model, strategy)]
+        cross_rows.append(results_row(model, strategy, "CSE-CIC-IDS2018", feat_name, scores_from_counts(cm)))
         if feat_name.startswith("A"):
-            plot_confusion(y_2018, y_pred, f"{model} ({strategy}) - 2018 CROSS-DATASET",
-                           f"cm_{model.split()[0].lower()}_{strategy}_2018".replace("-", "_"))
+            plot_confusion_counts(cm, f"{model} ({strategy}) - 2018 CROSS-DATASET",
+                                  f"cm_{model.split()[0].lower()}_{strategy}_2018".replace("-", "_"))
     cross_results = pd.DataFrame(cross_rows)
     display(cross_results.drop(columns=["run_mode", "dataset"]))
 else:
     cross_results = pd.DataFrame()
     print("PENDING: cross-dataset results will appear here once CSE-CIC-IDS2018 is added.")
+""")
+
+md(r"""
+**Which 2018 attack types does each model catch?** Recall per original 2018 label. This shows
+*where* the cross-dataset drop comes from: attack families that look like 2017 attacks may still be
+caught, while new or different ones may be missed.
+""")
+
+code(r"""
+if HAS_2018:
+    attack_labels = [l for l in label_table_2018.index if str(l).upper() != "BENIGN"]
+    per_attack_2018 = pd.DataFrame({
+        f"{model} | {strategy}": caught_2018[(model, strategy)].reindex(attack_labels).fillna(0)
+                                 / label_table_2018.loc[attack_labels, "flows"]
+        for (model, strategy), (_, _, feat_name) in all_models.items() if feat_name.startswith("A")})
+    per_attack_2018.index.name = "attack_type"
+    per_attack_2018["n_flows"] = label_table_2018.loc[attack_labels, "flows"]
+    display(per_attack_2018.sort_values("n_flows", ascending=False).round(4))
+else:
+    per_attack_2018 = pd.DataFrame()
+    print("PENDING.")
+""")
+
+md(r"""
+### Step 35b: Validity check (diagnostic only, NOT part of the main experiment)
+
+**Question:** if the models fail on 2018, is that because the networks really differ, or because our
+feature mapping is broken?
+
+**Test:** train a separate Random Forest on 70% of a random sample of 2018 and test it on the other
+30% of that sample, using exactly the same 65 mapped features. If this "within-2018" model scores
+well, the features carry the same kind of information in 2018, and the mapping works. Any
+cross-dataset drop is then a real **generalization** problem, not a bug.
+
+This diagnostic model is **never** used to choose features, settings or thresholds for the main
+2017-trained models; it only checks that the experiment is valid.
+""")
+
+code(r"""
+if HAS_2018:
+    diag_n = min(1_000_000, len(X_diag_2018))
+    diag_idx = np.random.RandomState(RANDOM_STATE).choice(len(X_diag_2018), diag_n, replace=False)
+    Xd, yd = X_diag_2018.iloc[diag_idx], to_binary(labels_diag_2018.iloc[diag_idx])
+    del X_diag_2018, labels_diag_2018; gc.collect()
+    Xd_tr, Xd_te, yd_tr, yd_te = train_test_split(Xd, yd, test_size=0.3, random_state=RANDOM_STATE, stratify=yd)
+    start = time.time()
+    diag_rf = Pipeline([("imputer", SimpleImputer(strategy="median")),
+                        ("model", RandomForestClassifier(n_estimators=100, max_depth=20, n_jobs=N_JOBS,
+                                                         random_state=RANDOM_STATE))]).fit(Xd_tr, yd_tr)
+    diag_scores = evaluate(yd_te, diag_rf.predict(Xd_te))
+    rf17_scores = evaluate(yd_te, final_models[("Random Forest", "natural")].predict(Xd_te))
+    validity_check = pd.DataFrame([
+        {"model": "RF trained on 2018 (diagnostic)", "tested_on": "2018 held-out 30%", **diag_scores},
+        {"model": "RF trained on 2017 (main model)", "tested_on": "same 2018 rows", **rf17_scores}])
+    display(validity_check[["model", "tested_on", "attack_precision", "attack_recall", "attack_f1",
+                            "false_positive_rate"]])
+    print(f"Diagnostic trained on {len(Xd_tr):,} rows in {time.time() - start:.0f}s.")
+    print(f"=> Same features: F1 {diag_scores['attack_f1']:.3f} when trained on 2018 vs "
+          f"{rf17_scores['attack_f1']:.3f} when trained on 2017. "
+          "A large difference means the drop comes from dataset shift, not from the feature mapping.")
+    del Xd, yd, Xd_tr, Xd_te, yd_tr, yd_te, diag_rf; gc.collect()
+else:
+    validity_check = pd.DataFrame()
+    print("PENDING.")
 """)
 
 # =============================================================================
@@ -2487,6 +2660,10 @@ if HAS_2018:
     save_csv(cross_results, "cross_dataset_results.csv")
     save_csv(gap, "generalization_gap.csv")
     save_csv(weight_2018, "class_weighting_effect_2018.csv")
+    save_csv(load_summary_2018, "dataset_2018_files.csv")
+    save_csv(label_table_2018.reset_index().rename(columns={"index": "label"}), "dataset_2018_labels.csv")
+    save_csv(per_attack_2018.reset_index(), "per_attack_recall_2018.csv")
+    save_csv(validity_check, "validity_check_within_2018.csv")
 
 for (model, strategy), pipe in {**final_models, **port_models}.items():
     name = f"{model}_{strategy}".lower().replace(" ", "_").replace("-", "_").replace("(", "").replace(")", "")
@@ -2536,9 +2713,9 @@ add(f"Run mode: {RUN_MODE}")
 if SAMPLE_MODE:
     add("!! PRELIMINARY: sample mode. Re-run with SAMPLE_MODE = False for report numbers. !!")
 add("=" * 78)
-add(f"CIC-IDS2017 cleaned rows: {len(df_2017):,} | used for modelling: {len(X_2017):,}")
+add(f"CIC-IDS2017 cleaned rows: {N_CLEAN_2017:,} | used for modelling: {N_MODEL_2017:,}")
 add(f"Split: train {len(X_train):,} | validation {len(X_val):,} | test {len(X_test_2017):,}")
-add(f"CSE-CIC-IDS2018: {'%s rows evaluated' % format(len(X_2018), ',') if HAS_2018 else 'NOT AVAILABLE - cross-dataset experiment PENDING'}")
+add(f"CSE-CIC-IDS2018: {'%s unique flows evaluated' % format(N_UNIQUE_2018, ',') if HAS_2018 else 'NOT AVAILABLE - cross-dataset experiment PENDING'}")
 add(f"Features used: {len(FEATURES_A)} (Experiment B without Destination Port: {len(FEATURES_B)})")
 add(f"Models: {', '.join(sorted({m for m, _ in final_models}))} | strategies: natural, class-weighted")
 add("")

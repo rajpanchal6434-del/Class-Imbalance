@@ -57,8 +57,23 @@ XGBoost uses an NVIDIA GPU (CUDA) when one is available and falls back to the CP
 Open `Cross_Dataset_IDS_Research.ipynb`, select the kernel **Python (.venv IDS)** and run all cells.
 
 - `SAMPLE_MODE = True` (Step 3) runs quickly on a 300k-row sample. These results are **preliminary**.
-- `SAMPLE_MODE = False` uses the full data for final results.
+- `SAMPLE_MODE = False` uses the full data for final results (about 45 minutes on a 16 GB laptop). 2018 is tested chunk by chunk, so it never has to fit in memory at once.
 - If the 2018 files are missing, the notebook still runs the 2017 pipeline and marks the cross-dataset results as **PENDING**.
+
+## Results (full run)
+
+The full write-up is in **[REPORT.md](REPORT.md)**. The models were trained on 1,764,676 CIC-IDS2017 flows and tested on 378,145 held-out 2017 flows and on all 11,515,489 unique CSE-CIC-IDS2018 flows.
+
+| Model | Strategy | F1 2017 test | F1 2018 | Recall 2018 | FPR 2018 |
+|---|---|---|---|---|---|
+| Logistic Regression | natural | 0.874 | 0.263 | 0.203 | 4.56% |
+| Logistic Regression | class-weighted | 0.870 | **0.350** | **0.383** | 10.77% |
+| Random Forest | natural | 0.998 | 0.026 | 0.013 | 0.03% |
+| Random Forest | class-weighted | 0.998 | 0.029 | 0.014 | 0.02% |
+| XGBoost (GPU) | natural | 0.999 | 0.132 | 0.071 | 0.06% |
+| XGBoost (GPU) | class-weighted | 0.998 | 0.116 | 0.062 | 0.07% |
+
+All models lose most of their performance on the new network. Class weighting helps only Logistic Regression, and it costs extra false alarms. An RF trained on 2018 itself with the same features reaches F1 0.945, so the drop comes from dataset shift, not from the feature mapping.
 
 ## Key data decisions (CIC-IDS2017)
 
