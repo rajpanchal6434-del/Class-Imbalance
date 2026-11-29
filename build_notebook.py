@@ -48,6 +48,9 @@ md(r"""
 **Project guide (start here):** https://claude.ai/artifact/8d3Gim8Lty3g9fowEbBJB9
 A step-by-step explanation of the project: datasets, end-to-end workflow diagram, metrics and plan.
 
+**Presentation slides:** https://claude.ai/artifact/FfhXE1J56JHaHwZXTCkUoj
+The class presentation: problem, method, full-run results, conclusions and limitations.
+
 This notebook is both our **research experiment** and a **step-by-step lesson**.
 Every step follows the same pattern:
 

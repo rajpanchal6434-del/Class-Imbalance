@@ -2,6 +2,10 @@
 
 SENG 5070 · Group 05 research project.
 
+- **Project guide:** https://claude.ai/artifact/8d3Gim8Lty3g9fowEbBJB9 (step-by-step explanation, workflow, results and conclusion)
+- **Presentation slides:** https://claude.ai/artifact/FfhXE1J56JHaHwZXTCkUoj
+- **Full results report:** [REPORT.md](REPORT.md)
+
 We train intrusion-detection models on **CIC-IDS2017** and test them, without any retraining, on **CSE-CIC-IDS2018**, a different network. We compare training on the natural class distribution with class-weighted training.
 
 **Research questions**
