@@ -131,4 +131,4 @@ The earlier sample run (300k 2017 rows; 150k rows per 2018 file) gave the same p
 
 - Tables: `results/metrics/` (`within_dataset_results.csv`, `cross_dataset_results.csv`, `generalization_gap.csv`, `class_weighting_effect_2017.csv` / `_2018.csv`, `per_attack_recall_2017_test.csv` / `_2018.csv`, `validity_check_within_2018.csv`, `validation_model_selection.csv`, `dataset_2018_files.csv`, `dataset_2018_labels.csv`, `experiment_config.json`, `final_summary.txt`)
 - Figures: `results/figures/` (confusion matrices for 2017 test and 2018, model comparison per dataset, generalization gap, natural vs weighted, recall and FPR comparisons, RF feature importance)
-- Trained models are saved locally in `results/models/` (not in the repository).
+- Trained models: `results/models/` (8 fitted pipelines, about 49 MB). Load one with `joblib.load(...)` and call `.predict()`; no retraining needed.
